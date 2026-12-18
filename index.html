@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>얼굴 인식 게이트 통합 시연 시스템</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="logo-area">
+      <span class="badge">김동현</span>
+      <h1>캡스톤 디자인</h1>
+    </div>
+    <nav class="tab-group">
+      <button class="tab-btn active" data-tab="ticket">1. 시연용 예매</button>
+      <button class="tab-btn" data-tab="register">2. 사용자 등록</button>
+      <button class="tab-btn" data-tab="gate">3. 게이트 입장</button>
+      <button class="tab-btn" data-tab="desk">4. 보조 창구</button>
+      <button class="tab-btn" data-tab="dashboard">5. 대시보드</button>
+      <button class="tab-btn" data-tab="sensor">6. 센서 시뮬레이터</button>
+    </nav>
+  </header>
+
+  <!-- API 인증 및 기본 환경 설정 바 -->
+  <section class="config-bar">
+    <div class="config-inner">
+      <div class="config-item">
+        <label for="cfg-event-id">Event ID</label>
+        <input type="text" id="cfg-event-id" value="EVT-2026-01" />
+      </div>
+      <div class="config-item">
+        <label for="cfg-gate-id">Gate ID</label>
+        <input type="text" id="cfg-gate-id" value="GATE-01" />
+      </div>
+      <div class="config-item">
+        <label for="cfg-actor-id">Actor ID</label>
+        <input type="text" id="cfg-actor-id" value="user-01" />
+      </div>
+      <div class="config-item wide">
+        <label for="cfg-bearer-token">Bearer Token (Admin/Staff)</label>
+        <input type="password" id="cfg-bearer-token" placeholder="eyJ..." />
+      </div>
+      <div class="config-item wide">
+        <label for="cfg-gate-key">Gate API Key</label>
+        <input type="password" id="cfg-gate-key" placeholder="gate-key..." />
+      </div>
+      <div class="config-actions">
+        <button id="btn-save-config" class="btn secondary">설정 저장</button>
+        <button id="btn-check-health" class="btn primary">서버 상태 확인</button>
+        <span id="server-status" class="status-tag close">미확인</span>
+      </div>
+    </div>
+  </section>
+
+  <main class="container">
+    <!-- 탭 1: 시연용 예매 서버 (API 1, API 3, API 8) -->
+    <section id="tab-ticket" class="tab-content active">
+      <div class="card">
+        <h2>시연용 예매 생성 (API 1)</h2>
+        <p class="desc">외부 예매 서버 역할을 대신해 백엔드에 티켓을 import 합니다.</p>
+        <form id="form-ticket" class="inline-form">
+          <div class="form-group">
+            <label for="ticket-id-input">티켓 ID</label>
+            <input type="text" id="ticket-id-input" placeholder="T-1001" required />
+          </div>
+          <div class="form-group">
+            <label for="ticket-user">예매자 메모 (로컬 표시용)</label>
+            <input type="text" id="ticket-user" placeholder="홍길동" required />
+          </div>
+          <div class="form-group">
+            <label for="ticket-seat">좌석 메모</label>
+            <input type="text" id="ticket-seat" placeholder="A-12" required />
+          </div>
+          <button type="submit" class="btn primary">티켓 Import</button>
+        </form>
+
+        <div class="divider"></div>
+
+        <h3>서버 티켓 상태 단건 조회 (API 3)</h3>
+        <div class="inline-form">
+          <div class="form-group">
+            <input type="text" id="lookup-ticket-id" placeholder="조회할 티켓 ID 입력 (예: T-1001)" />
+          </div>
+          <button type="button" id="btn-lookup-ticket" class="btn secondary">상태 조회</button>
+        </div>
+        <pre id="ticket-lookup-result" class="code-box hidden"></pre>
+
+        <div class="table-wrap">
+          <h3>시연 세션 티켓 목록</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>티켓 ID</th>
+                <th>이름</th>
+                <th>좌석</th>
+                <th>현재 상태</th>
+                <th>관리</th>
+              </tr>
+            </thead>
+            <tbody id="ticket-list"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 탭 2: 사용자 등록 및 프레임 수집 (API 12 & API 2) -->
+    <section id="tab-register" class="tab-content">
+      <div class="card">
+        <h2>사용자 얼굴 등록 & 프레임 수집 (API 12 → API 2)</h2>
+        <p class="desc">카메라에서 프레임을 수집한 뒤, 등록 동작 챌린지를 발급받아 얼굴 벡터를 등록합니다.</p>
+        <div class="split-layout">
+          <div class="webcam-box">
+            <video id="reg-webcam" autoplay playsinline muted></video>
+            <div class="webcam-controls">
+              <button type="button" id="btn-reg-cam" class="btn secondary">카메라 켜기</button>
+              <button type="button" id="btn-reg-capture" class="btn primary" disabled>프레임 캡처 (+1)</button>
+              <button type="button" id="btn-reg-clear" class="btn secondary" disabled>초기화</button>
+            </div>
+            <p class="hint">수집된 프레임 수: <strong id="reg-frame-count">0</strong>장 (최대 20장)</p>
+          </div>
+
+          <div class="register-form-box">
+            <div class="form-group">
+              <label for="reg-ticket-id">연동할 티켓 ID</label>
+              <input type="text" id="reg-ticket-id" placeholder="T-1001" />
+            </div>
+            <div class="form-group">
+              <label for="reg-evidence-ref">동의 증적 ID (evidence_ref)</label>
+              <input type="text" id="reg-evidence-ref" value="CONSENT-2026-001" />
+            </div>
+            <div class="form-group checkbox-row">
+              <input type="checkbox" id="reg-consent-check" checked />
+              <label for="reg-consent-check">생체정보 수집·이용 동의 (v1.0)</label>
+            </div>
+
+            <div class="preview-area">
+              <p class="label">최근 수집된 프레임 미리보기</p>
+              <canvas id="reg-canvas" width="320" height="240"></canvas>
+            </div>
+
+            <div class="action-row">
+              <button type="button" id="btn-issue-challenge" class="btn secondary">1. 챌린지 발급 (API 12)</button>
+              <button type="button" id="btn-register-submit" class="btn success" disabled>2. 얼굴 등록 요청 (API 2)</button>
+            </div>
+            <div id="challenge-info" class="info-banner hidden"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 탭 3: 게이트 화면 (API 4) -->
+    <section id="tab-gate" class="tab-content">
+      <div class="card gate-card">
+        <h2>입장 게이트 1:N 인증 (API 4)</h2>
+        <p class="desc">게이트 카메라 프레임을 전송해 신원 검증 및 원자적 입장 예약을 수행합니다.</p>
+        <div class="split-layout">
+          <div class="webcam-box">
+            <video id="gate-webcam" autoplay playsinline muted></video>
+            <div class="webcam-controls">
+              <button type="button" id="btn-gate-cam" class="btn secondary">게이트 카메라 켜기</button>
+              <button type="button" id="btn-gate-verify" class="btn primary">촬영 및 게이트 인증 요청</button>
+            </div>
+            <canvas id="gate-canvas" width="320" height="240" class="hidden"></canvas>
+          </div>
+
+          <div class="gate-result-box">
+            <div class="gate-status-display" id="gate-display">
+              <p class="gate-msg">카메라 앞에 서주세요</p>
+            </div>
+            <div id="gate-detail" class="detail-box">
+              <p><strong>판정 결과:</strong> <span id="gate-res-code">-</span></p>
+              <p><strong>매칭 티켓:</strong> <span id="gate-res-ticket">-</span></p>
+              <p><strong>안내(Guidance):</strong> <span id="gate-res-guidance">-</span></p>
+              <p><strong>Entry ID:</strong> <span id="gate-res-entry">-</span></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 탭 4: 보조 창구 화면 (API 10 & 중복 검토) -->
+    <section id="tab-desk" class="tab-content">
+      <div class="card">
+        <h2>보조 창구 수동 입장 예약 (API 10)</h2>
+        <p class="desc">생체정보 미동의자나 게이트 인증 실패 관람자를 직원이 확인 후 HELPDESK 게이트로 예약합니다.</p>
+        <div class="inline-form">
+          <div class="form-group">
+            <label for="manual-ticket-id">티켓 ID</label>
+            <input type="text" id="manual-ticket-id" placeholder="T-1001" />
+          </div>
+          <div class="form-group">
+            <label for="manual-reason">수동 승인 사유</label>
+            <select id="manual-reason">
+              <option value="NO_BIOMETRIC_CONSENT">NO_BIOMETRIC_CONSENT (미동의)</option>
+              <option value="FACE_REVIEW">FACE_REVIEW (중복 검토 대상)</option>
+              <option value="LOW_QUALITY">LOW_QUALITY (인식 불량)</option>
+            </select>
+          </div>
+          <button type="button" id="btn-manual-reserve" class="btn primary">보조 입장 예약</button>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="section-header">
+          <div>
+            <h3>중복 등록 검토 목록 (Face Reviews)</h3>
+            <p class="desc">얼굴 등록 시 DUPLICATE_REVIEW로 보류된 건을 승인 또는 반려합니다.</p>
+          </div>
+          <button type="button" id="btn-load-reviews" class="btn secondary">목록 새로고침</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Review ID</th>
+                <th>티켓 ID</th>
+                <th>유사도</th>
+                <th>상태</th>
+                <th>결정 (Approve / Reject)</th>
+              </tr>
+            </thead>
+            <tbody id="review-list">
+              <tr><td colspan="5" class="empty-cell">목록 새로고침을 눌러 조회하세요.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 탭 5: 대시보드 화면 (API 7) -->
+    <section id="tab-dashboard" class="tab-content">
+      <div class="card">
+        <div class="section-header">
+          <div>
+            <h2>행사 입장 기록 대시보드 (API 7)</h2>
+            <p class="desc">백엔드 서버에 기록된 행사별 입장·검증 이력을 조회합니다.</p>
+          </div>
+          <div class="inline-actions">
+            <select id="filter-entry-status">
+              <option value="">전체 상태</option>
+              <option value="RESERVED">RESERVED (예약됨)</option>
+              <option value="COMPLETED">COMPLETED (입장 완료)</option>
+              <option value="CANCELLED">CANCELLED (취소됨)</option>
+              <option value="FAILED">FAILED (실패)</option>
+            </select>
+            <button type="button" id="btn-load-entries" class="btn primary">서버 기록 조회</button>
+          </div>
+        </div>
+
+        <div class="metrics">
+          <div class="metric-box">
+            <span class="title">조회된 기록 수</span>
+            <span class="value" id="metric-total">0</span>
+          </div>
+          <div class="metric-box">
+            <span class="title">입장 완료 (COMPLETED)</span>
+            <span class="value" id="metric-passed">0</span>
+          </div>
+          <div class="metric-box">
+            <span class="title">예약 대기 (RESERVED)</span>
+            <span class="value" id="metric-waiting">0</span>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Entry ID</th>
+                <th>티켓 ID</th>
+                <th>게이트</th>
+                <th>검증 결과</th>
+                <th>입장 상태</th>
+                <th>시각</th>
+              </tr>
+            </thead>
+            <tbody id="entries-list">
+              <tr><td colspan="6" class="empty-cell">서버 기록 조회 버튼을 눌러주세요.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="mt-lg">클라이언트 API 통신 로그</h3>
+        <ul id="log-list" class="log-list"></ul>
+      </div>
+    </section>
+
+    <!-- 탭 6: 통과 센서 시뮬레이터 (API 5 & API 6) -->
+    <section id="tab-sensor" class="tab-content">
+      <div class="card">
+        <h2>통과 센서 시뮬레이터 (API 5 & API 6)</h2>
+        <p class="desc">게이트 인증(MATCH) 또는 보조 창구 예약 후, 물리 통과 센서의 감지 및 미통과 취소를 시연합니다.</p>
+
+        <div class="active-entry-box">
+          <p><strong>현재 대기 중인 예약 (Active Entry):</strong></p>
+          <p>Entry ID: <span id="sim-entry-id">없음</span> | Command ID: <span id="sim-command-id">없음</span> | Ticket ID: <span id="sim-ticket-id">없음</span></p>
+        </div>
+
+        <div class="sensor-grid">
+          <div class="sensor-item">
+            <div>
+              <strong>1. IR 진입 센서</strong>
+              <p class="sub-text">관람객이 게이트 진입 구역에 들어옴을 감지합니다.</p>
+            </div>
+            <button type="button" id="btn-ir-entry" class="btn secondary">진입 감지 발생</button>
+          </div>
+          <div class="sensor-item">
+            <div>
+              <strong>2. IR 통과 센서 → 입장 완료 커밋 (API 5)</strong>
+              <p class="sub-text">실제 통과를 확인하고 티켓 상태를 USED / COMPLETED로 확정합니다.</p>
+            </div>
+            <button type="button" id="btn-ir-exit" class="btn success">통과 감지 (API 5 호출)</button>
+          </div>
+          <div class="sensor-item">
+            <div>
+              <strong>3. 미통과 타임아웃 → 입장 예약 취소 (API 6)</strong>
+              <p class="sub-text">관람객이 통과하지 않고 이탈했을 때 예약을 해제합니다.</p>
+            </div>
+            <button type="button" id="btn-entry-cancel" class="btn danger">미통과 취소 (API 6 호출)</button>
+          </div>
+          <div class="sensor-item">
+            <strong>차단봉 물리 상태</strong>
+            <span id="bar-status" class="status-tag close">닫힘 (CLOSED)</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
